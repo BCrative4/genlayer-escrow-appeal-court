@@ -8,24 +8,32 @@ README, not in the contract file.
 
 ## Live proof, Studio Next 61997
 
-- Contract: `0x2DEd43B57450ff6b9B0F640CC7F5DC6D0bEBBd9F`
-- Deploy tx: `0x3094c6819845e0a918e3d95fabb0413dd789f8f87f585739b9cdaf64f281806d`
-- Sample case `sample-delivery-001` is labelled sample data, seeded on chain:
-  claim test credits, open case with 100 bond, fund 300 escrow, submit
-  conflicting evidence including a prompt injection attempt and stale proof,
-  provisional judgment, one appeal with fresh buyer confirmation, finalise
-  payout. Read it back with `get_case`, `get_balance`, `solvency`.
+- Contract: `0x151536b9A88c0c811B293eAfCE96c54cd0130223`
+- Deploy tx: `0x020276a0a3bc19e8c2451bc58d3b5cc064c81ee7d94321bd575af3d4a02bf86a`
+- Sample case `sample-appeal-window-001` is labelled sample data, seeded
+  on chain: claim test credits, open case with 100 bond, fund 300 escrow,
+  submit conflicting evidence including a prompt injection attempt and
+  stale proof, provisional judgment RELEASE_TO_OPENER at provisional_at
+  1797373618 with appeal_deadline 1797632818, early finalise rejected and
+  state stayed PROVISIONAL, waive_appeal recorded, finalise payout 300 to
+  PAID_OUT, solvency issued 1000 locked 0. The sample uses one wallet as
+  opener and funder, labelled sample data. Read it back with `get_case`,
+  `get_balance`, `solvency`.
 
 ## Architecture
 
 State is JSON maps for balances and cases, plus issued and locked totals.
 Flow: claim_test_credits, open_case locks bond, fund_escrow locks escrow,
 submit_evidence records source plus exact quote and rejects duplicates,
-judge_case runs prompt_non_comparative equivalence judging over the quotes,
-appeal_case allows exactly one new-evidence appeal and final judgment,
-finalise_case pays escrow to the winner and returns the bond on release or
-slashes it to the funder on refund. solvency() exposes the invariant
-total_locked <= total_issued.
+judge_case runs prompt_non_comparative equivalence judging over the quotes
+and records provisional_at plus appeal_deadline, 3 days later, from the
+deterministic transaction clock gl.message.datetime. appeal_case allows
+exactly one new-evidence appeal inside that window and final judgment.
+waive_appeal lets each party waive on chain. finalise_case on a
+PROVISIONAL case is rejected with APPEAL_WINDOW_OPEN_FINALISE_REJECTED
+until the window expires or both parties waive, then it pays escrow to
+the winner and returns the bond on release or slashes it to the funder
+on refund. solvency() exposes total_locked <= total_issued.
 
 ## Threat model
 
@@ -44,14 +52,16 @@ total_locked <= total_issued.
 
 Testnet only, credits have no real value, no real GEN moves. Evidence is
 quoted text submitted by parties, validators do not fetch live pages in
-v1.0.0, so a forged quote is a social trust problem, not solved here.
-Appeal window is one round by state, not a wall clock deadline.
+v1.1.0, so a forged quote is a social trust problem, not solved here.
+Appeal window is a defined 3 day deadline from the provisional verdict, enforced on chain.
 
 ## Tests
 
-`tests/test_logic.py` mirrors the ledger rules offline: 8 tests covering
+`tests/test_logic.py` mirrors the ledger rules offline: 12 tests covering
 duplicate claim, duplicate case, double funding, duplicate evidence,
-appeal once, payout release, refund slash, solvency invariant.
+early finalise rejected, one party waive not enough, both parties waive
+allows payout, window expiry allows payout and closes appeal, appeal
+inside window finalises, payout release, refund slash, solvency.
 Run: `python3 -m pytest tests -q` or `python3 tests/test_logic.py`.
 
 ## Demo
